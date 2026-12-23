@@ -58,37 +58,38 @@ std::vector<uint8_t> activity(const Features &F, double rel_db = 35) {
     return a;
 }
 
-// skor korelasi envelope untuk geseran d (frame): take t <-> ref r = t + d (indeks ref relatif r0)
-int best_offset(const Features &T, const Features &R, long r0, int range) {
-    auto env = [](const Features &F) {
-        std::vector<double> e(F.frames());
-        double p95 = percentile(F.db, 0.95);
-        for (long i = 0; i < F.frames(); i++) e[i] = std::clamp((double)F.db[i] - (p95 - 40), 0.0, 40.0);
-        // tonjolkan awal not: tambah onset
-        for (long i = 0; i < F.frames(); i++) e[i] += 2.0 * std::min(10.0, (double)F.onset[i]);
-        return e;
-    };
-    auto et = env(T), er = env(R);
+// geser global d (frame): take t <-> ref r = t + d (indeks FR = t + d - r0).
+// Skor = korelasi aktivitas bernyanyi + kecocokan kontur nada (oktaf diabaikan) + onset.
+int best_offset(const Features &T, const Features &R, const std::vector<uint8_t> &aT, const std::vector<uint8_t> &aR,
+                const std::vector<float> &sT, const std::vector<float> &sR, long r0, int range) {
     double best = -1e18;
     int bd = 0;
     for (int d = -range; d <= range; d++) {
-        double sxy = 0, sx = 0, sy = 0, sxx = 0, syy = 0;
-        long c = 0;
+        double sxy = 0, sx = 0, sy = 0, sxx = 0, syy = 0, pm = 0, on = 0;
+        long c = 0, pc = 0;
         for (long t = 0; t < T.frames(); t++) {
             long r = t + d - r0;
             if (r < 0 || r >= R.frames()) continue;
-            double a = et[t], b = er[r];
+            double a = aT[t], b = aR[r];
             sxy += a * b;
             sx += a;
             sy += b;
             sxx += a * a;
             syy += b * b;
             c++;
+            if (sT[t] >= 0 && sR[r] >= 0) {
+                double dd = sT[t] - sR[r];
+                dd -= 12 * std::round(dd / 12);
+                pm += std::exp(-dd * dd / 2.0);  // ~1 bila nada sama (toleransi +-1 semiton)
+                pc++;
+            }
+            on += std::min(10.0f, T.onset[t]) * std::min(10.0f, R.onset[r]);
         }
         if (c < 50) continue;
         double cov = sxy - sx * sy / c;
         double den = std::sqrt(std::max(1e-12, (sxx - sx * sx / c) * (syy - sy * sy / c)));
-        double score = cov / den - 0.0005 * std::abs(d);  // sedikit memihak geseran kecil
+        double voicedT = std::max(1.0, sx);
+        double score = cov / den + 0.8 * pm / voicedT + 0.002 * on / c - 0.0005 * std::abs(d);
         if (score > best) {
             best = score;
             bd = d;
@@ -185,13 +186,46 @@ int align_take(const float *take, long n_take, long take_start, const float *ref
     const long Tr = Tt + 2 * (range + W + 20);
     Features FT = mfcc_features(take, n_take, 0, Tt, H);
     Features FR = mfcc_features(ref, n_song, take_start + r0 * (long)H, Tr, H);
-    auto actT = activity(FT), actR = activity(FR);
+    if (!prog(0.1f)) return 1;
+
+    // nada (dipakai untuk aktivitas, DTW, dan koreksi)
+    PitchTrack pT = yin_track(take, n_take, PH);
+    const long a0 = std::max(0L, take_start + r0 * (long)H);
+    const long a1 = std::min(n_song, take_start + n_take + (range + W + 20) * (long)H);
+    PitchTrack pR = yin_track(ref + a0, std::max(0L, a1 - a0), PH);
+    if (!prog(0.25f)) return 1;
+    // nada per frame fitur (semiton, <0 = tak bersuara)
+    auto semis = [&](const PitchTrack &pt, long frames, long first_sample) {
+        std::vector<float> v(frames, -1.f);
+        for (long f = 0; f < frames; f++) {
+            double smp = first_sample + (double)f * H;
+            if (smp < 0) continue;
+            bool vv = false;
+            double f0 = pt.at_f0(smp, &vv);
+            if (vv && f0 > 0) v[f] = (float)(69 + 12 * std::log2(f0 / 440.0));
+        }
+        return v;
+    };
+    std::vector<float> stT = semis(pT, Tt, 0);
+    std::vector<float> stR = semis(pR, Tr, take_start + r0 * (long)H - a0);
+    // aktivitas = bagian bernada (dilebarkan 40 ms untuk konsonan); kebal terhadap bocoran drum
+    auto vact = [](const std::vector<float> &st, const std::vector<uint8_t> &en) {
+        const long n = (long)st.size();
+        std::vector<uint8_t> a(n, 0);
+        long voiced = 0;
+        for (long i = 0; i < n; i++) voiced += st[i] >= 0;
+        if (voiced < 20) return en;  // tak ada nada terdeteksi: pakai energi
+        for (long i = 0; i < n; i++)
+            if (st[i] >= 0)
+                for (long k = std::max(0L, i - 4); k <= std::min(n - 1, i + 4); k++) a[k] = 1;
+        return a;
+    };
+    auto actT = vact(stT, activity(FT)), actR = vact(stR, activity(FR));
     normalize_mfcc(FT, actT);
     normalize_mfcc(FR, actR);
-    if (!prog(0.15f)) return 1;
 
     // ---------- geser global ----------
-    int d = p.auto_latency ? best_offset(FT, FR, r0, range) : 0;
+    int d = p.auto_latency ? best_offset(FT, FR, actT, actR, stT, stR, r0, range) : 0;
     R.latency_ms = (float)(-d * 10.0);  // d<0 berarti suara di rekaman datang terlambat
 
     // ---------- DTW berpita ----------
@@ -214,7 +248,13 @@ int align_take(const float *take, long n_take, long take_start, const float *ref
         }
         double cs = sxy / std::sqrt(sxx * syy + 1e-9);
         double on = std::fabs(std::min(10.0f, FT.onset[t]) - std::min(10.0f, FR.onset[rr])) / 10.0;
-        return (float)(0.5 * (1 - cs) + 0.3 * on);
+        double pt = 0.5;  // tidak diketahui
+        if (stT[t] >= 0 && stR[rr] >= 0) {
+            double dd = stT[t] - stR[rr];
+            dd -= 12 * std::round(dd / 12);
+            pt = std::min(1.0, std::fabs(dd) / 3.0);
+        }
+        return (float)(0.4 * (1 - cs) + 0.2 * on + 0.5 * pt);
     };
     const float pen = 0.15f;
     for (long t = 0; t < Tt; t++) {
@@ -368,10 +408,6 @@ int align_take(const float *take, long n_take, long take_start, const float *ref
     if (!prog(0.55f)) return 1;
 
     // ---------- nada ----------
-    PitchTrack pT = yin_track(take, n_take, PH);
-    long a0 = std::max(0L, take_start + r0 * (long)H);
-    long a1 = std::min(n_song, take_start + n_take + (range + W + 20) * (long)H);
-    PitchTrack pR = yin_track(ref + a0, std::max(0L, a1 - a0), PH);
     int tonic = -1, minor = 0;
     detect_key(pR, &tonic, &minor);
     if (tonic < 0) detect_key(pT, &tonic, &minor);
@@ -407,9 +443,19 @@ int align_take(const float *take, long n_take, long take_start, const float *ref
                     dd -= 12 * std::round(dd / 12);
                     beforeOff.push_back((float)std::fabs(dd * 100));
                 }
-                if (p.pitch_mode == GV_PITCH_MELODY && vr && fr > 0) {
-                    double dd = 12 * std::log2(fr / fu);
-                    target = dd - 12 * std::round(dd / 12);
+                // Ikuti melodi asli hanya bila nada vokal asli jelas (periodik) dan dekat (<= 2,5 semiton);
+                // selain itu (mis. bocoran musik/harmoni) pakai not terdekat di nada dasar lagu.
+                bool clear = false;
+                double dmel = 0;
+                if (vr && fr > 0) {
+                    long qi = (long)std::lround((tau - a0) / PH);
+                    float ap = (qi >= 0 && qi < (long)pR.aperiod.size()) ? pR.aperiod[qi] : 1.f;
+                    dmel = 12 * std::log2(fr / fu);
+                    dmel -= 12 * std::round(dmel / 12);
+                    clear = ap < 0.18f && std::fabs(dmel) <= 2.5;
+                }
+                if (p.pitch_mode == GV_PITCH_MELODY && clear) {
+                    target = dmel;
                     has = true;
                 } else if (p.pitch_mode == GV_PITCH_MELODY || p.pitch_mode == GV_PITCH_SCALE) {
                     target = snap_to_scale(mu, tonic, minor) - mu;
