@@ -27,6 +27,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tests'))
 from wavio import read_wav, write_wav  # noqa: E402
 
 
+# Jalur cepat MultiheadAttention (aten::_native_multi_head_attention) tidak bisa diekspor ke ONNX.
+torch.backends.mha.set_fastpath_enabled(False)
+
+
 def load(path):
     pkg = torch.load(path, map_location='cpu', weights_only=False)
     m = load_model(pkg)
