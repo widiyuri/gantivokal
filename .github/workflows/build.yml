@@ -1,0 +1,40 @@
+name: Build Ganti Vokal
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  model:
+    name: Siapkan model pemisah vokal (ONNX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: model-out
+          key: model-v1-${{ hashFiles('model/export_onnx.py', 'tests/synth.py', 'tests/make_test_audio.py', 'tests/wavio.py') }}
+      - uses: actions/setup-python@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.11'
+      - name: Ekspor HTDemucs vokal ke ONNX + data acuan
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pip install --quiet torch==2.4.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet demucs==4.0.1 onnx==1.16.2 onnxruntime==1.22.0 "numpy<2" scipy
+          curl -fsSL -o 04573f0d.th https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/04573f0d-f3cf25b2.th
+          sha256sum 04573f0d.th
+          python tests/make_test_audio.py model-out/testdata
+          python model/export_onnx.py 04573f0d.th model-out model-out/testdata
+      - run: ls -la model-out model-out/testdata
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: model-out
+          retention-days: 14
