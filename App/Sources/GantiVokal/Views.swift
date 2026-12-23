@@ -446,10 +446,12 @@ struct SidePanel: View {
                 ForEach(AlignSettings.PitchMode.allCases) { m in Text(m.title).tag(m) }
             }
             .controlSize(.small)
-            Picker("Kecepatan koreksi", selection: $s.settings.speed) {
+            Text("Kecepatan koreksi nada").font(.system(size: 12))
+            Picker("", selection: $s.settings.speed) {
                 ForEach(AlignSettings.Speed.allCases) { m in Text(m.title).tag(m) }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .controlSize(.small)
             Toggle("Samakan keras suara dengan vokal asli", isOn: $s.settings.matchLevel).controlSize(.small)
             Toggle("Hapus jeda (latensi) otomatis", isOn: $s.settings.autoLatency).controlSize(.small)
@@ -466,7 +468,7 @@ struct SidePanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Hasil rekaman terakhir").font(.system(size: 11, weight: .semibold))
                     Text("Nada dasar lagu: \(r.keyText)")
-                    Text(String(format: "Jeda rekaman dihapus: %.0f ms", r.latency_ms))
+                    Text(String(format: "Jeda rekaman disesuaikan: %.0f ms", abs(r.latency_ms)))
                     Text(String(format: "Koreksi waktu rata-rata: %.0f ms (maks %.0f ms)", r.mean_time_shift_ms, r.max_time_shift_ms))
                     Text(String(format: "Sebelumnya meleset ±%.0f sen dari melodi asli", r.before_offkey_cents))
                     Text(String(format: "Koreksi nada rata-rata: %.0f sen", r.mean_pitch_shift_cents))
