@@ -38,3 +38,117 @@ jobs:
           name: model
           path: model-out
           retention-days: 14
+
+  engine-linux:
+    name: Uji mesin audio (Linux)
+    needs: model
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: model
+          path: model-out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install --quiet numpy scipy
+      - name: Build mesin + gvcli
+        run: |
+          ./scripts/fetch-onnxruntime.sh linux-x64
+          cmake -S Engine -B build-engine -DORT_DIR=$PWD/third_party/onnxruntime
+          cmake --build build-engine -j4
+      - name: Uji tahap demi tahap vs PyTorch
+        run: ./build-engine/gvcli selftest-chunk model-out/htdemucs_vocals.onnx model-out
+      - name: Uji pemisahan seluruh lagu vs Demucs asli
+        run: |
+          ./build-engine/gvcli separate model-out/htdemucs_vocals.onnx model-out/testdata/mix.wav vok.wav musik.wav
+          python tests/compare_sep.py model-out/ref_vocals_demucs.wav vok.wav 35
+      - name: Uji penyelarasan waktu & nada
+        run: |
+          T=model-out/testdata
+          ./build-engine/gvcli align $T/ref_vocal.wav $T/take.wav 0 out.wav 1 1 1
+          python tests/eval_align.py $T/truth.json $T/ref_vocal.wav $T/take.wav out.wav
+          ./build-engine/gvcli align $T/ref_vocal.wav $T/take_octave.wav 0 out_oct.wav 1 1 1
+          python tests/eval_align.py $T/truth.json $T/ref_vocal.wav $T/take_octave.wav out_oct.wav --octave
+          ./build-engine/gvcli align vok.wav $T/take.wav 0 out_sep.wav 1 1 1
+          python tests/eval_align.py $T/truth.json $T/ref_vocal.wav $T/take.wav out_sep.wav
+
+  mac:
+    name: Build & uji aplikasi macOS
+    needs: model
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: model
+          path: model-out
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Versi alat
+        run: |
+          sw_vers; xcodebuild -version; swift --version; sysctl -n machdep.cpu.brand_string hw.perflevel0.physicalcpu || true
+          pip install --quiet numpy scipy
+      - name: Uji mesin di macOS (Apple silicon)
+        run: |
+          ./scripts/fetch-onnxruntime.sh osx-arm64
+          cmake -S Engine -B build-engine -DORT_DIR=$PWD/third_party/onnxruntime
+          cmake --build build-engine -j3
+          ./build-engine/gvcli selftest-chunk model-out/htdemucs_vocals.onnx model-out
+          ./build-engine/gvcli separate model-out/htdemucs_vocals.onnx model-out/testdata/mix.wav vok.wav musik.wav
+          python tests/compare_sep.py model-out/ref_vocals_demucs.wav vok.wav 35
+          T=model-out/testdata
+          ./build-engine/gvcli align $T/ref_vocal.wav $T/take.wav 0 out.wav 1 1 1
+          python tests/eval_align.py $T/truth.json $T/ref_vocal.wav $T/take.wav out.wav
+      - name: Build aplikasi
+        run: GV_MODEL=model-out/htdemucs_vocals.onnx ./scripts/build-app.sh
+      - name: Uji mandiri (self-test)
+        run: '"build/Ganti Vokal.app/Contents/MacOS/GantiVokal" --selftest'
+      - name: Jalankan aplikasi (demo) dan ambil tangkapan layar
+        continue-on-error: true
+        run: |
+          APP="build/Ganti Vokal.app"
+          shot() { screencapture -x "$1.png"; sips -s format jpeg -s formatOptions 70 -Z 1400 "$1.png" --out "$1.jpg" >/dev/null; if [ "${GITHUB_REF_NAME}" != "main" ]; then echo "SHOT-BEGIN $1"; base64 -i "$1.jpg" | fold -w 76; echo "SHOT-END"; fi; }
+          "$APP/Contents/MacOS/GantiVokal" > awal.log 2>&1 &
+          sleep 12; shot awal; kill %1 || true; sleep 2
+          cp -R model-out/testdata demo
+          "$APP/Contents/MacOS/GantiVokal" --demo "$PWD/demo" --demo-export > demo.log 2>&1 &
+          for i in $(seq 1 60); do grep -q "DEMO-EKSPOR" demo.log && break; sleep 5; done
+          sleep 3; shot demo
+          cat demo.log | tail -20
+          ls -la demo
+          python3 -c "import os,sys; sys.path.insert(0,'tests'); f='demo/demo-hasil.m4a'; print('ekspor demo', os.path.getsize(f) if os.path.exists(f) else 'TIDAK ADA')"
+          pkill -f GantiVokal || true
+      - name: Buat installer .dmg dan .zip
+        run: |
+          ./scripts/make-dmg.sh
+          VER="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          cp "build/GantiVokal-v${VER}.dmg" "GantiVokal-v${VER}.dmg"
+          ditto -c -k --sequesterRsrc --keepParent "build/Ganti Vokal.app" "GantiVokal-v${VER}-app.zip"
+          shasum -a 256 GantiVokal-v*.dmg GantiVokal-v*.zip | tee SHA256SUMS.txt
+          ls -la GantiVokal-v*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GantiVokal
+          path: |
+            GantiVokal-v*.dmg
+            SHA256SUMS.txt
+            *.jpg
+          retention-days: 14
+      - name: Terbitkan di Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${VER}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            TAG="v${VER}-build${{ github.run_number }}"
+          fi
+          gh release create "$TAG" "GantiVokal-v${VER}.dmg" "GantiVokal-v${VER}-app.zip" SHA256SUMS.txt \
+            --repo "${{ github.repository }}" \
+            --title "Ganti Vokal v${VER}" \
+            --notes-file docs/release-notes.md \
+            --target "${{ github.sha }}"

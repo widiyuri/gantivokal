@@ -1,0 +1,20 @@
+GANTI VOKAL - CARA PASANG
+=========================
+
+1. Seret "Ganti Vokal" ke folder Applications.
+2. Buka folder Applications, klik kanan "Ganti Vokal" lalu pilih Buka.
+   Aplikasi ini belum ditandatangani Apple, jadi macOS akan memperingatkan.
+   Bila tidak ada tombol Buka: buka Pengaturan Sistem > Privasi & Keamanan,
+   gulir ke bawah, lalu klik "Tetap Buka" untuk Ganti Vokal.
+3. Saat pertama kali merekam, macOS meminta izin mikrofon. Pilih Izinkan.
+   (Mac mini tidak punya mikrofon bawaan: sambungkan mikrofon USB atau headset.)
+
+CARA PAKAI
+1. Seret lagu (MP3, M4A, WAV, AIFF, FLAC) ke jendela. AI di Mac-mu memisahkan
+   vokal dan musik, tanpa internet.
+2. Pakai headphone, letakkan garis putih di posisi awal, lalu tekan Rekam (atau R)
+   dan bernyanyilah. Tekan lagi untuk berhenti.
+3. Ganti Vokal otomatis menggeser waktu, membetulkan nada, dan menyamakan keras
+   suaramu dengan vokal asli. Atur kekuatannya di panel kanan, lalu
+   "Terapkan ke semua rekaman".
+4. Simpan: "Lagu baru (musik + suaraku)" dalam M4A atau WAV.
