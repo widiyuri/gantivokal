@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import CoreAudio
 import CryptoKit
 import Foundation
 import GVEngine
