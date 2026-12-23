@@ -100,8 +100,10 @@ int main(int argc, char **argv) {
             if (in.ch == 1) in.data.push_back(in.data[0]);
             int q = argc >= 7 ? std::atoi(argv[6]) : 0;
             char err[512] = {0};
-            gv_separator *s = gv_separator_create(argv[2], 0, err, sizeof err);
+            int accel = std::getenv("GV_ACCEL") ? 1 : 0;
+            gv_separator *s = gv_separator_create_ex(argv[2], 0, accel, err, sizeof err);
             if (!s) throw std::runtime_error(err);
+            std::printf("Akselerasi Core ML: %s\n", gv_separator_accelerated(s) ? "aktif" : "tidak");
             long n = in.frames();
             std::vector<std::vector<float>> voc(2, std::vector<float>(n)), mus(2, std::vector<float>(n));
             auto t0 = std::chrono::steady_clock::now();

@@ -5,6 +5,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <string>
 
 #include "separator.hpp"
 
@@ -16,6 +17,8 @@ int align_take(const float *take, long n_take, long take_start, const float *ref
 
 struct gv_separator {
     std::unique_ptr<gv::Separator> s;
+    std::string path;
+    int threads = 0;
 };
 
 static void set_err(char *err, int len, const char *msg) {
@@ -28,9 +31,17 @@ extern "C" {
 const char *gv_version(void) { return "1.0.0"; }
 
 gv_separator *gv_separator_create(const char *model_path, int threads, char *err, int errlen) {
+    return gv_separator_create_ex(model_path, threads, 0, err, errlen);
+}
+
+int gv_separator_accelerated(gv_separator *s) { return s && s->s->accelerated() ? 1 : 0; }
+
+gv_separator *gv_separator_create_ex(const char *model_path, int threads, int accel, char *err, int errlen) {
     try {
         auto *h = new gv_separator;
-        h->s.reset(new gv::Separator(model_path, threads));
+        h->path = model_path;
+        h->threads = threads;
+        h->s.reset(new gv::Separator(model_path, threads, accel != 0));
         return h;
     } catch (const std::exception &e) {
         set_err(err, errlen, e.what());
@@ -49,8 +60,15 @@ int gv_separate(gv_separator *s, const float *left, const float *right, long lon
         return -1;
     }
     try {
-        bool ok = s->s->separate(left, right, (long)n, vl, vr, quality,
-                                 [&](float f) { return !(cb && cb(user, f)); });
+        bool ok;
+        try {
+            ok = s->s->separate(left, right, (long)n, vl, vr, quality, [&](float f) { return !(cb && cb(user, f)); });
+        } catch (const std::exception &) {
+            if (!s->s->accelerated()) throw;
+            // akselerasi gagal saat berjalan: ulangi di CPU
+            s->s->disable_acceleration(s->path, s->threads);
+            ok = s->s->separate(left, right, (long)n, vl, vr, quality, [&](float f) { return !(cb && cb(user, f)); });
+        }
         return ok ? 0 : 1;
     } catch (const std::exception &e) {
         set_err(err, errlen, e.what());

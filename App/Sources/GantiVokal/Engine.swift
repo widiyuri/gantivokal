@@ -83,12 +83,15 @@ enum Engine {
 final class VocalSeparator {
     private let handle: OpaquePointer
 
-    init(modelURL: URL, threads: Int) throws {
+    let accelerated: Bool
+
+    init(modelURL: URL, threads: Int, accelerate: Bool = false) throws {
         var err = [CChar](repeating: 0, count: 1024)
-        guard let h = gv_separator_create(modelURL.path, Int32(threads), &err, Int32(err.count)) else {
+        guard let h = gv_separator_create_ex(modelURL.path, Int32(threads), accelerate ? 1 : 0, &err, Int32(err.count)) else {
             throw EngineError.message("Model AI tidak bisa dimuat: " + String(cString: err))
         }
         handle = h
+        accelerated = gv_separator_accelerated(h) != 0
     }
 
     deinit { gv_separator_destroy(handle) }

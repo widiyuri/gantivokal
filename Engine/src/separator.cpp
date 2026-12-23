@@ -21,11 +21,41 @@ struct Separator::Impl {
     FFT fft{kNfft};
 };
 
-Separator::Separator(const std::string &model_path, int threads) : impl_(new Impl) {
-    if (threads > 0) impl_->opts.SetIntraOpNumThreads(threads);
-    impl_->opts.SetInterOpNumThreads(1);
-    impl_->opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    impl_->sess.reset(new Ort::Session(impl_->env, model_path.c_str(), impl_->opts));
+Separator::Separator(const std::string &model_path, int threads, bool accel) : impl_(new Impl) {
+    auto make = [&](bool use_accel) {
+        Ort::SessionOptions o;
+        if (threads > 0) o.SetIntraOpNumThreads(threads);
+        o.SetInterOpNumThreads(1);
+        o.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+#ifdef __APPLE__
+        if (use_accel) {
+            // Core ML (GPU / Neural Engine). Bagian yang tak didukung tetap di CPU.
+            o.AppendExecutionProvider("CoreML", {{"ModelFormat", "MLProgram"}, {"MLComputeUnits", "ALL"}});
+        }
+#else
+        (void)use_accel;
+#endif
+        impl_->sess.reset(new Ort::Session(impl_->env, model_path.c_str(), o));
+    };
+    if (accel) {
+        try {
+            make(true);
+            accelerated_ = true;
+            return;
+        } catch (const std::exception &e) {
+            accel_error_ = e.what();
+        }
+    }
+    make(false);
+}
+
+void Separator::disable_acceleration(const std::string &model_path, int threads) {
+    Ort::SessionOptions o;
+    if (threads > 0) o.SetIntraOpNumThreads(threads);
+    o.SetInterOpNumThreads(1);
+    o.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+    impl_->sess.reset(new Ort::Session(impl_->env, model_path.c_str(), o));
+    accelerated_ = false;
 }
 
 Separator::~Separator() = default;

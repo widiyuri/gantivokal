@@ -18,6 +18,9 @@ const char *gv_version(void);
 
 /* Memuat model ONNX pemisah vokal. NULL jika gagal (pesan di err). */
 gv_separator *gv_separator_create(const char *model_path, int threads, char *err, int errlen);
+/* accel = 1: coba Core ML (GPU/Neural Engine) di macOS, otomatis kembali ke CPU bila gagal. */
+gv_separator *gv_separator_create_ex(const char *model_path, int threads, int accel, char *err, int errlen);
+int gv_separator_accelerated(gv_separator *s);
 void gv_separator_destroy(gv_separator *s);
 
 /* Memisahkan vokal dari lagu stereo (n sampel per kanal).

@@ -118,6 +118,11 @@ jobs:
           T=model-out/testdata
           ./build-engine/gvcli align $T/ref_vocal.wav $T/take.wav 0 out.wav 1 1 1
           python tests/eval_align.py $T/truth.json $T/ref_vocal.wav $T/take.wav out.wav
+      - name: Info - percobaan akselerasi Core ML
+        continue-on-error: true
+        run: |
+          GV_ACCEL=1 ./build-engine/gvcli separate model-out/htdemucs_vocals.onnx model-out/testdata/mix.wav vok_ml.wav musik_ml.wav
+          python tests/compare_sep.py model-out/ref_vocals_demucs.wav vok_ml.wav 25
       - name: Build aplikasi
         run: GV_MODEL=model-out/htdemucs_vocals.onnx ./scripts/build-app.sh
       - name: Uji mandiri (self-test)
