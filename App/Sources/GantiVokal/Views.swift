@@ -505,6 +505,8 @@ struct SidePanel: View {
             }
             .controlSize(.small)
             .help("Berlaku saat membuka lagu berikutnya")
+            Toggle("Percepat AI dengan GPU/Neural Engine", isOn: $s.accelerate).controlSize(.small)
+                .help("Bila gagal, otomatis kembali memakai CPU")
         }
     }
 

@@ -70,6 +70,12 @@ final class Studio: ObservableObject {
     @Published var selectedInput: AudioDeviceID = 0
     @Published var guideVolume: Float = 0.3
     @Published var quality = 0
+    @Published var accelerate = UserDefaults.standard.object(forKey: "accelerate") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(accelerate, forKey: "accelerate")
+            work.async { self.separator = nil }
+        }
+    }
     @Published var exportWAV = false
     @Published var listenRaw = false { didSet { if oldValue != listenRaw { rebuildMine() } } }
     @Published var notice: String?
@@ -155,6 +161,7 @@ final class Studio: ObservableObject {
         guard busy == nil else { return }
         stopPlayback()
         let quality = self.quality
+        let accel = self.accelerate
         let key = cacheKey(url, quality: quality)
         let dir = Studio.cacheRoot.appendingPathComponent(key, isDirectory: true)
         let name = url.deletingPathExtension().lastPathComponent
@@ -176,8 +183,10 @@ final class Studio: ObservableObject {
                     if self.separator == nil {
                         self.post { self.busy?.message = "Menyiapkan AI pemisah vokal…" }
                         guard let model = Engine.modelURL() else { throw EngineError.message("Model AI tidak ditemukan di dalam aplikasi.") }
-                        self.separator = try VocalSeparator(modelURL: model, threads: Engine.performanceCores())
+                        self.separator = try VocalSeparator(modelURL: model, threads: Engine.performanceCores(),
+                                                            accelerate: accel)
                     }
+                    let usingAccel = self.separator!.accelerated
                     let t0 = Date()
                     let secs = Double(l.count) / AudioIO.sr
                     self.post {
@@ -187,7 +196,10 @@ final class Studio: ObservableObject {
                     var vl: [Float] = [], vr: [Float] = []
                     try self.separator!.separate(left: l, right: r, vocalLeft: &vl, vocalRight: &vr, quality: quality) { f in
                         let el = Date().timeIntervalSince(t0)
-                        let detail = f > 0.04 ? String(format: "Sisa sekitar %@ · lagu %@", Studio.mmss(el / Double(f) - el), Studio.mmss(secs)) : "Lagu \(Studio.mmss(secs))"
+                        let hw = usingAccel ? "GPU/Neural Engine" : "CPU"
+                        let detail = f > 0.04
+                            ? String(format: "Sisa sekitar %@ · lagu %@ · %@", Studio.mmss(el / Double(f) - el), Studio.mmss(secs), hw)
+                            : "Lagu \(Studio.mmss(secs)) · \(hw)"
                         self.post {
                             self.busy?.progress = Double(f)
                             self.busy?.detail = detail

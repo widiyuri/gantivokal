@@ -27,15 +27,14 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           pip install --quiet torch==2.4.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install --quiet demucs==4.0.1 onnx==1.16.2 onnxruntime==1.22.0 "numpy<2" scipy
+          pip install --quiet demucs==4.0.1 onnx==1.16.2 onnxruntime==1.22.0 "numpy<2" scipy soundfile
           curl -fsSL -o 04573f0d.th https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/04573f0d-f3cf25b2.th
           sha256sum 04573f0d.th
           python tests/make_test_audio.py model-out/testdata
           python model/export_onnx.py 04573f0d.th model-out model-out/testdata
           # Rekaman nyata domain publik (1921) untuk uji, tidak disimpan di repo
           curl -fsSL -A "GantiVokal-CI/1.0" -o song.ogg "https://commons.wikimedia.org/wiki/Special:FilePath/Ain't_we_got_fun_-_Billy_Jones.ogg"
-          ffmpeg -loglevel error -i song.ogg -ar 44100 -ac 2 -c:a pcm_f32le song.wav
-          python tests/make_real_test.py song.wav 04573f0d.th model-out/real
+          python tests/make_real_test.py song.ogg 04573f0d.th model-out/real
       - run: ls -la model-out model-out/testdata
       - uses: actions/upload-artifact@v4
         with:

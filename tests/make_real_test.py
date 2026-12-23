@@ -24,8 +24,15 @@ def main(song_wav, weights, out):
     from demucs.states import load_model
     from demucs.apply import apply_model
     os.makedirs(out, exist_ok=True)
-    wav, sr = read_wav(song_wav)
-    assert sr == 44100
+    import soundfile as sf
+    from math import gcd
+    data, sr = sf.read(song_wav, dtype='float32', always_2d=True)
+    wav = data.T
+    if sr != 44100:
+        g = gcd(44100, sr)
+        wav = resample_poly(wav, 44100 // g, sr // g, axis=1).astype(np.float32)
+        sr = 44100
+    print('lagu', wav.shape, 'detik', wav.shape[1] / sr)
     if wav.shape[0] == 1:
         wav = np.repeat(wav, 2, 0)
     seg = wav[:, : 60 * sr].astype(np.float32)
