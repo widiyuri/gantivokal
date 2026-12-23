@@ -544,7 +544,7 @@ final class Studio: ObservableObject {
                 let take = dir.appendingPathComponent("take.wav")
                 if FileManager.default.fileExists(atPath: take.path) {
                     self.importTake(take) {
-                        self.position = 6.5
+                        self.position = 24
                         if args.contains("--demo-export") {
                             let out = dir.appendingPathComponent("demo-hasil.m4a")
                             self.exportTo(out, kind: .newSong) { ok in

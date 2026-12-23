@@ -18,7 +18,7 @@ jobs:
         id: cache
         with:
           path: model-out
-          key: model-v1-${{ hashFiles('model/export_onnx.py', 'tests/synth.py', 'tests/make_test_audio.py', 'tests/wavio.py') }}
+          key: model-v2-${{ hashFiles('model/export_onnx.py', 'tests/synth.py', 'tests/make_test_audio.py', 'tests/wavio.py', 'tests/make_real_test.py') }}
       - uses: actions/setup-python@v5
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -32,6 +32,10 @@ jobs:
           sha256sum 04573f0d.th
           python tests/make_test_audio.py model-out/testdata
           python model/export_onnx.py 04573f0d.th model-out model-out/testdata
+          # Rekaman nyata domain publik (1921) untuk uji, tidak disimpan di repo
+          curl -fsSL -A "GantiVokal-CI/1.0" -o song.ogg "https://commons.wikimedia.org/wiki/Special:FilePath/Ain't_we_got_fun_-_Billy_Jones.ogg"
+          ffmpeg -loglevel error -i song.ogg -ar 44100 -ac 2 -c:a pcm_f32le song.wav
+          python tests/make_real_test.py song.wav 04573f0d.th model-out/real
       - run: ls -la model-out model-out/testdata
       - uses: actions/upload-artifact@v4
         with:
@@ -71,6 +75,13 @@ jobs:
           python tests/eval_align.py $T/truth.json $T/ref_vocal.wav $T/take.wav out.wav
           ./build-engine/gvcli align $T/ref_vocal.wav $T/take_octave.wav 0 out_oct.wav 1 1 1
           python tests/eval_align.py $T/truth.json $T/ref_vocal.wav $T/take_octave.wav out_oct.wav --octave
+      - name: Uji rekaman nyata (domain publik, 1921)
+        run: |
+          R=model-out/real
+          ./build-engine/gvcli separate model-out/htdemucs_vocals.onnx $R/mix.wav rvok.wav rmus.wav
+          python tests/compare_sep.py $R/vocal_demucs.wav rvok.wav 35
+          ./build-engine/gvcli align rvok.wav $R/take.wav 0 rout.wav 1 1 1
+          python tests/eval_real.py rvok.wav $R/take.wav rout.wav
       - name: Info - penyelarasan terhadap vokal hasil pemisahan lagu buatan
         continue-on-error: true
         run: |
@@ -118,7 +129,7 @@ jobs:
           shot() { screencapture -x "$1.png"; sips -s format jpeg -s formatOptions 70 -Z 1400 "$1.png" --out "$1.jpg" >/dev/null; if [ "${GITHUB_REF_NAME}" != "main" ]; then echo "SHOT-BEGIN $1"; base64 -i "$1.jpg" | fold -w 76; echo "SHOT-END"; fi; }
           "$APP/Contents/MacOS/GantiVokal" > awal.log 2>&1 &
           sleep 12; shot awal; kill %1 || true; sleep 2
-          cp -R model-out/testdata demo
+          mkdir -p demo && cp model-out/real/mix.wav model-out/real/take.wav demo/
           "$APP/Contents/MacOS/GantiVokal" --demo "$PWD/demo" --demo-export > demo.log 2>&1 &
           for i in $(seq 1 60); do grep -q "DEMO-EKSPOR" demo.log && break; sleep 5; done
           sleep 3; shot demo
