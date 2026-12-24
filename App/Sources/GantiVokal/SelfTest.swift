@@ -98,16 +98,20 @@ enum SelfTest {
             try AudioIO.writeCAF(url: mi, channels: [c])
             var mix = MixSettings()
             mix.muted[.original] = true
-            for wav in [false, true] {
-                let out = dir.appendingPathComponent(wav ? "hasil.wav" : "hasil.m4a")
-                try PlaybackEngine.render(files: [.music: mu, .original: vo, .mine: mi], mix: mix,
-                                          frames: AVAudioFramePosition(n), to: out, wav: wav) { _ in }
+            // tujuan di folder bernama dengan spasi, seperti folder pengguna sungguhan
+            let destDir = dir.appendingPathComponent("Folder Hasil", isDirectory: true)
+            try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+            for fmt in ExportFormat.allCases {
+                let out = destDir.appendingPathComponent("Lagu uji - versi suaraku.\(fmt.ext)")
+                let size = try Exporter.export(files: [.music: mu, .original: vo, .mine: mi], mix: mix, frames: n,
+                                               format: fmt, to: out, workDir: dir) { _ in }
                 let (l, _) = try AudioIO.loadStereo(url: out)
                 let secs = Double(l.count) / Double(sr)
                 let rms = sqrt(l.reduce(0) { $0 + $1 * $1 } / Float(max(1, l.count)))
-                check("ekspor \(wav ? "WAV" : "M4A")", abs(secs - 5.0) < 0.2 && rms > 0.05,
-                      String(format: "%.2f dtk, rms %.3f", secs, rms))
+                check("simpan \(fmt.title)", FileManager.default.fileExists(atPath: out.path) && abs(secs - 5.0) < 0.25 && rms > 0.05,
+                      String(format: "%.2f dtk, rms %.3f, %lld bita", secs, rms, size))
             }
+            check("LAME tersedia", !MP3.lameVersion.isEmpty, "LAME \(MP3.lameVersion)")
         } catch {
             check("ekspor", false, error.localizedDescription)
         }

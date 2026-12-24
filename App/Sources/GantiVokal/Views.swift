@@ -363,6 +363,9 @@ struct NoticeBar: View {
             Text(s.notice ?? "Spasi = putar/jeda, R = rekam. Klik gelombang untuk pindah posisi.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
             Spacer()
+            if s.lastExport != nil {
+                Button("Tampilkan di Finder") { s.revealLastExport() }.controlSize(.small)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
@@ -514,12 +517,14 @@ struct SidePanel: View {
 
     private var exportSection: some View {
         PanelSection(title: "Simpan", icon: "square.and.arrow.up") {
-            Picker("Format", selection: $s.exportWAV) {
-                Text("M4A (kecil)").tag(false)
-                Text("WAV (kualitas penuh)").tag(true)
+            Picker("Format", selection: $s.exportFormat) {
+                ForEach(ExportFormat.allCases) { f in Text(f.title).tag(f) }
             }
             .pickerStyle(.segmented)
             .controlSize(.small)
+            Text(s.exportFormat == .mp3 ? "MP3 320 kbps, bisa diputar di mana saja."
+                 : s.exportFormat == .wav ? "WAV 24-bit, kualitas penuh (berkas besar)." : "M4A (AAC 256 kbps), kecil dan jernih.")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
             ForEach(ExportKind.allCases) { k in
                 Button {
                     s.export(k)

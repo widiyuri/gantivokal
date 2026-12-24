@@ -3,6 +3,8 @@ import PackageDescription
 
 // ONNX Runtime (MIT) diunduh oleh scripts/build-app.sh ke third_party/onnxruntime
 let ort = "\(Context.packageDirectory)/third_party/onnxruntime"
+// LAME (LGPL, pustaka dinamis) dibangun oleh scripts/fetch-lame.sh
+let lame = "\(Context.packageDirectory)/third_party/lame"
 
 let package = Package(
     name: "GantiVokal",
@@ -20,9 +22,16 @@ let package = Package(
                 "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
             ])]
         ),
+        .target(
+            name: "GVMp3",
+            path: "App/Sources/GVMp3",
+            publicHeadersPath: "include",
+            cSettings: [.unsafeFlags(["-I", "\(lame)/include"])],
+            linkerSettings: [.unsafeFlags(["-L\(lame)/lib", "-lmp3lame"])]
+        ),
         .executableTarget(
             name: "GantiVokal",
-            dependencies: ["GVEngine"],
+            dependencies: ["GVEngine", "GVMp3"],
             path: "App/Sources/GantiVokal"
         ),
     ],

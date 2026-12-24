@@ -76,7 +76,10 @@ final class Studio: ObservableObject {
             work.async { self.separator = nil }
         }
     }
-    @Published var exportWAV = false
+    @Published var exportFormat = ExportFormat(rawValue: UserDefaults.standard.string(forKey: "exportFormat") ?? "") ?? .m4a {
+        didSet { UserDefaults.standard.set(exportFormat.rawValue, forKey: "exportFormat") }
+    }
+    @Published var lastExport: URL?
     @Published var listenRaw = false { didSet { if oldValue != listenRaw { rebuildMine() } } }
     @Published var notice: String?
     @Published var alert: String?
@@ -217,7 +220,7 @@ final class Studio: ObservableObject {
                     try AudioIO.writeCAF(url: info.musicURL, channels: music)
                     try AudioIO.writeCAF(url: info.vocalURL, channels: vocal)
                     self.pruneCache()
-                    NSLog("GantiVokal: pemisahan %.1f dtk audio dalam %.1f dtk", secs, Date().timeIntervalSince(t0))
+                    Log.write(String(format: "pemisahan %.1f dtk audio dalam %.1f dtk (%@)", secs, Date().timeIntervalSince(t0), usingAccel ? "Core ML" : "CPU"))
                 }
                 let frames = music.first?.count ?? 0
                 let pm = AudioIO.peaks(music), pv = AudioIO.peaks(vocal)
@@ -483,19 +486,33 @@ final class Studio: ObservableObject {
     func export(_ kind: ExportKind) {
         guard let song = song else { return }
         if (kind == .newSong || kind == .mine) && takes.isEmpty {
-            alert = "Belum ada rekaman suaramu. Rekam dulu, lalu ekspor."
+            alert = "Belum ada rekaman suaramu. Rekam dulu, lalu simpan."
             return
         }
+        if isPlaying { pause() }
+        let fmt = exportFormat
         let panel = NSSavePanel()
-        let ext = exportWAV ? "wav" : "m4a"
-        panel.allowedContentTypes = [exportWAV ? .wav : .mpeg4Audio]
-        panel.nameFieldStringValue = "\(song.name) - \(kind.suffix).\(ext)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        exportTo(url, kind: kind)
+        panel.title = "Simpan \(kind.title.lowercased())"
+        panel.prompt = "Simpan"
+        panel.allowedContentTypes = [fmt == .wav ? .wav : (fmt == .mp3 ? .mp3 : .mpeg4Audio)]
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        let last = UserDefaults.standard.string(forKey: "exportDir").map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let l = last, FileManager.default.fileExists(atPath: l.path) {
+            panel.directoryURL = l
+        } else {
+            panel.directoryURL = Exporter.defaultFolder
+        }
+        panel.nameFieldStringValue = "\(song.name) - \(kind.suffix).\(fmt.ext)"
+        guard panel.runModal() == .OK, var url = panel.url else { return }
+        if url.pathExtension.lowercased() != fmt.ext { url.appendPathExtension(fmt.ext) }
+        UserDefaults.standard.set(url.deletingLastPathComponent().path, forKey: "exportDir")
+        exportTo(url, kind: kind, format: fmt)
     }
 
-    func exportTo(_ url: URL, kind: ExportKind, completion: ((Bool) -> Void)? = nil) {
+    func exportTo(_ url: URL, kind: ExportKind, format: ExportFormat? = nil, completion: ((Bool) -> Void)? = nil) {
         guard let song = song else { return }
+        let fmt = format ?? (ExportFormat(rawValue: url.pathExtension.lowercased()) ?? .m4a)
         var files: [TrackID: URL] = [:]
         var m = mix
         switch kind {
@@ -513,27 +530,41 @@ final class Studio: ObservableObject {
             m.solo = [:]
             m.muted = [:]
         }
-        let wav = url.pathExtension.lowercased() == "wav"
-        busy = BusyState(message: "Menyimpan \(kind.title.lowercased())…", detail: url.lastPathComponent, progress: 0)
+        busy = BusyState(message: "Menyimpan \(kind.title.lowercased()) (\(fmt.title))…", detail: url.lastPathComponent, progress: 0)
+        let workDir = sessionDir
         work.async { [weak self] in
             guard let self = self else { return }
             do {
-                try PlaybackEngine.render(files: files, mix: m, frames: AVAudioFramePosition(song.frames), to: url, wav: wav) { f in
+                let size = try Exporter.export(files: files, mix: m, frames: song.frames, format: fmt, to: url,
+                                               workDir: workDir) { f in
                     self.post { self.busy?.progress = Double(f) }
                 }
                 self.post {
                     self.busy = nil
-                    self.notice = "Tersimpan: \(url.lastPathComponent)"
+                    self.lastExport = url
+                    let mb = Double(size) / 1_000_000
+                    self.notice = String(format: "Tersimpan: %@ (%.1f MB) di folder %@", url.lastPathComponent, mb,
+                                         url.deletingLastPathComponent().path)
                     if completion == nil { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                     completion?(true)
                 }
             } catch {
+                Log.write("ekspor gagal: \(url.path): \(error.localizedDescription)")
                 self.post {
                     self.busy = nil
-                    self.alert = "Gagal menyimpan: \(error.localizedDescription)"
+                    self.alert = "Gagal menyimpan \(url.lastPathComponent): \(error.localizedDescription)"
                     completion?(false)
                 }
             }
+        }
+    }
+
+    func revealLastExport() {
+        guard let u = lastExport else { return }
+        if FileManager.default.fileExists(atPath: u.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([u])
+        } else {
+            alert = "Berkas \(u.lastPathComponent) tidak ditemukan lagi di \(u.deletingLastPathComponent().path)."
         }
     }
 
@@ -558,9 +589,13 @@ final class Studio: ObservableObject {
                     self.importTake(take) {
                         self.position = 24
                         if args.contains("--demo-export") {
-                            let out = dir.appendingPathComponent("demo-hasil.m4a")
-                            self.exportTo(out, kind: .newSong) { ok in
-                                print(ok ? "DEMO-EKSPOR-OK \(out.path)" : "DEMO-EKSPOR-GAGAL")
+                            let m4a = dir.appendingPathComponent("demo-hasil.m4a")
+                            let mp3 = dir.appendingPathComponent("demo-hasil.mp3")
+                            self.exportTo(m4a, kind: .newSong) { ok1 in
+                                self.exportTo(mp3, kind: .newSong) { ok2 in
+                                    print(ok1 && ok2 ? "DEMO-EKSPOR-OK" : "DEMO-EKSPOR-GAGAL")
+                                    fflush(stdout)
+                                }
                             }
                         }
                     }

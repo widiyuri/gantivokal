@@ -139,7 +139,8 @@ jobs:
           sleep 3; shot demo
           cat demo.log | tail -20
           ls -la demo
-          python3 -c "import os,sys; sys.path.insert(0,'tests'); f='demo/demo-hasil.m4a'; print('ekspor demo', os.path.getsize(f) if os.path.exists(f) else 'TIDAK ADA')"
+          for f in demo/demo-hasil.m4a demo/demo-hasil.mp3; do if [ -s "$f" ]; then echo "ekspor demo $f $(stat -f %z "$f") bita"; afinfo "$f" | grep -E "duration|format" || true; else echo "ekspor demo $f TIDAK ADA"; fi; done
+          tail -20 "$HOME/Library/Logs/Ganti Vokal/ganti-vokal.log" || true
           pkill -f GantiVokal || true
       - name: Buat installer .dmg dan .zip
         run: |

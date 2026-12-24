@@ -146,7 +146,7 @@ final class PlaybackEngine {
 
     /// Merender campuran secara offline ke berkas (M4A/WAV) dengan pengaturan mixer yang sama.
     static func render(files: [TrackID: URL], mix: MixSettings, frames: AVAudioFramePosition, to url: URL,
-                       wav: Bool, progress: (Float) -> Void) throws {
+                       settings: [String: Any], progress: (Float) -> Void) throws {
         let eng = AVAudioEngine()
         try eng.enableManualRenderingMode(.offline, format: AudioIO.stereo, maximumFrameCount: 4096)
         let g = MixGraph(engine: eng)
@@ -163,7 +163,7 @@ final class PlaybackEngine {
             throw EngineError.message("Memori tidak cukup.")
         }
         try? FileManager.default.removeItem(at: url)
-        let file = try AVAudioFile(forWriting: url, settings: AudioIO.settings(wav: wav), commonFormat: .pcmFormatFloat32,
+        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32,
                                    interleaved: false)
         let total = frames + 44100  // ekor gema 1 dtk
         var stalls = 0
