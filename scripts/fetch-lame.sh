@@ -12,7 +12,7 @@ cd third_party/lame-src
 # lame_init_old ada di daftar ekspor tapi tidak didefinisikan (masalah dikenal di macOS)
 sed -i '' '/lame_init_old/d' include/libmp3lame.sym
 export MACOSX_DEPLOYMENT_TARGET=13.0
-./configure --prefix="$DEST" --enable-shared --disable-static --disable-frontend --disable-decoder \
+./configure --prefix="$DEST" --enable-shared --disable-static --disable-frontend \
   --disable-dependency-tracking CFLAGS="-O2 -arch arm64 -mmacosx-version-min=13.0" LDFLAGS="-arch arm64 -mmacosx-version-min=13.0" >/dev/null
 make -j3 >/dev/null
 make install >/dev/null
